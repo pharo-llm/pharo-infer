@@ -128,14 +128,13 @@ backend := AILocalBackend new
   nGpuLayers: 0;
   yourself.
 
-manager := AIModelManager new.
+manager := AIModelManager default.
 manager currentBackend: backend.
 
 model := manager loadModel:
   (FileLocator home / 'pharo-models' / 'model.gguf') fullName.
 
-engine := AIInferenceEngine new.
-engine modelManager: manager.
+engine := AIInferenceEngine default.
 
 answer := engine
   complete: 'Say hello from Pharo in one short sentence.'
@@ -153,6 +152,9 @@ backend nGpuLayers: 999.
 ```
 
 ## More examples
+
+These examples continue from step 4: run them in the same Playground,
+after the model is loaded.
 
 ### Streaming
 
@@ -173,6 +175,16 @@ request := AIChatCompletionRequest
         AIChatMessage system: 'You are a helpful AI assistant.'.
         AIChatMessage user: 'What is Smalltalk?' }.
 AIChatAPI default complete: request.
+```
+
+`AIChatAPI default` looks for the model in `AIModelManager default`. If
+you loaded the model with your own manager and engine, give that engine
+to the chat API, otherwise it signals `Model not found`:
+
+```smalltalk
+AIChatAPI new
+    inferenceEngine: engine;
+    complete: request.
 ```
 
 ### GPU offload and threads

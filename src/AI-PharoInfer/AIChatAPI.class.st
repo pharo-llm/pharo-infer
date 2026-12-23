@@ -83,14 +83,15 @@ AIChatAPI >> formatMessages: messages [
 	^ stream contents
 ]
 
-{ #category : 'private' }
+{ #category : 'accessing' }
 AIChatAPI >> inferenceEngine [
 
 	^ inferenceEngine ifNil: [ inferenceEngine := AIInferenceEngine default ]
 ]
 
-{ #category : 'private' }
+{ #category : 'accessing' }
 AIChatAPI >> inferenceEngine: anObject [
+	"Set the engine to chat with. Needed when the model was loaded in another manager than AIModelManager default."
 
 	inferenceEngine := anObject
 ]
