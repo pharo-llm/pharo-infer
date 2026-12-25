@@ -311,3 +311,22 @@ AILlamaLibrary >> win32LibraryName [
 
 	^ self class libraryPathFor: 'ai_llama.dll'
 ]
+
+{ #category : 'sampling' }
+AILlamaLibrary >> llamaSamplerChainAddPenalties: chainPtr vocab: vocabPtr lastN: lastN repeat: repeatPenalty frequency: frequencyPenalty presence: presencePenalty [
+	^ self ffiCall: #( void ai_llama_sampler_chain_add_penalties (
+		void * chainPtr,
+		void * vocabPtr,
+		int32 lastN,
+		float32 repeatPenalty,
+		float32 frequencyPenalty,
+		float32 presencePenalty ) )
+]
+
+{ #category : 'context' }
+AILlamaLibrary >> llamaTextEmbedding: ctxPtr nTokens: nTokens into: floatsBuffer [
+	^ self ffiCall: #( bool ai_llama_text_embedding (
+		void * ctxPtr,
+		int32 nTokens,
+		void * floatsBuffer ) )
+]

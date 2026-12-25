@@ -128,8 +128,22 @@ ai_llama_sampler_chain_add_greedy(struct llama_sampler * chain) {
     llama_sampler_chain_add(chain, llama_sampler_init_greedy());
 }
 
+AI_EXPORT void
+ai_llama_sampler_chain_add_penalties(struct llama_sampler * chain, const struct llama_vocab * vocab, int32_t last_n, float repeat, float freq, float present) {
+#if defined(AI_LLAMA_PENALTIES_TAKE_N_VOCAB)
+    llama_sampler_chain_add(chain, llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), last_n, repeat, freq, present));
+#else
+    (void) vocab;
+    llama_sampler_chain_add(chain, llama_sampler_init_penalties(last_n, repeat, freq, present));
+#endif
+}
+
 AI_EXPORT int32_t
 ai_llama_sampler_sample(struct llama_sampler * sampler, struct llama_context * ctx, int32_t idx) {
+    /* llama.cpp aborts the process when there is nothing to sample from. */
+    if (llama_get_logits_ith(ctx, idx) == NULL) {
+        return -1;
+    }
     return (int32_t) llama_sampler_sample(sampler, ctx, idx);
 }
 
@@ -161,6 +175,38 @@ ai_llama_n_ctx(const struct llama_context * ctx) {
 AI_EXPORT float *
 ai_llama_get_embeddings(struct llama_context * ctx) {
     return llama_get_embeddings(ctx);
+}
+
+/* Write one vector for the whole text just decoded in a single batch. Models made for
+ * embeddings pool it themselves; generative ones give a vector per token, averaged here. */
+AI_EXPORT bool
+ai_llama_text_embedding(struct llama_context * ctx, int32_t n_tokens, float * out) {
+    const int32_t n_embd = llama_model_n_embd(llama_get_model(ctx));
+
+    if (llama_pooling_type(ctx) != LLAMA_POOLING_TYPE_NONE) {
+        const float * pooled = llama_get_embeddings_seq(ctx, 0);
+        if (pooled == NULL) {
+            return false;
+        }
+        for (int32_t i = 0; i < n_embd; i++) {
+            out[i] = pooled[i];
+        }
+        return true;
+    }
+
+    for (int32_t i = 0; i < n_embd; i++) {
+        out[i] = 0.0f;
+    }
+    for (int32_t t = 0; t < n_tokens; t++) {
+        const float * token = llama_get_embeddings_ith(ctx, t);
+        if (token == NULL) {
+            return false;
+        }
+        for (int32_t i = 0; i < n_embd; i++) {
+            out[i] += token[i] / (float) n_tokens;
+        }
+    }
+    return n_tokens > 0;
 }
 
 AI_EXPORT float *

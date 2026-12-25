@@ -76,6 +76,10 @@ Keep the whole `$HOME/pharo-infer-native/lib` folder together. It
 contains `libai_llama` plus the llama.cpp / ggml libraries it depends
 on.
 
+After updating PharoInfer, run the script again. An older native library
+keeps working, but repeat/frequency/presence penalties are ignored and
+embeddings signal an error until it is rebuilt.
+
 ### 2. Put a model on disk
 
 Use a GGUF model file:
@@ -195,6 +199,14 @@ AILocalBackend new
     nThreads: 8;
     contextSize: 4096.
 ```
+
+## Running the tests
+
+Most tests need no native library. `AINativeInferenceTest` runs real
+inference, and is skipped unless the library is installed and
+`PHARO_INFER_TEST_MODEL` is the path of a small GGUF model, such as
+[stories260K.gguf](https://huggingface.co/ggml-org/models/tree/main/tinyllamas)
+(about 1 MB). Set it before starting Pharo.
 
 ## Architecture
 

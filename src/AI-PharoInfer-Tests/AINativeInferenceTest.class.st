@@ -39,15 +39,6 @@ AINativeInferenceTest >> ask: aString with: options [
 	^ backend generateText: aString model: model options: options
 ]
 
-{ #category : 'accessing' }
-AINativeInferenceTest >> expectedFailures [
-	"Known bugs. Remove a selector from here when its bug is fixed. Skipped tests cannot fail as expected."
-
-	^ self class isAvailable
-		  ifTrue: [ #( testEmbeddingsDependOnTheWholeText testRepeatPenaltyChangesTheAnswer testTextSurvivesTokenization ) ]
-		  ifFalse: [ #(  ) ]
-]
-
 { #category : 'private' }
 AINativeInferenceTest >> greedy [
 	^ AIGenerationOptions default
@@ -196,12 +187,76 @@ AINativeInferenceTest >> testTemperatureMayBeAnInteger [
 
 { #category : 'tests' }
 AINativeInferenceTest >> testTextSurvivesTokenization [
-	| text vocab tokens |
+	"Characters without a token of their own come back in pieces."
+
+	| text vocab pieces generated |
 	text := String withAll: { $a. (Character value: 233). (Character value: 16r6F22). (Character value: 16r1F980) }.
-	vocab := AILlamaLibrary uniqueInstance llamaModelGetVocab:
-		         ((backend instVarNamed: 'loadedModels') at: model name) modelPtr.
-	tokens := backend tokenizeString: text vocab: vocab addSpecial: false.
-	self
-		assert: ('' join: (tokens collect: [ :each | backend detokenize: each vocab: vocab ])) trimLeft
-		equals: text
+	vocab := AILlamaLibrary uniqueInstance llamaModelGetVocab: (backend handleFor: model) modelPtr.
+	pieces := OrderedCollection new.
+	generated := AIGeneratedText stoppingAt: #(  ) onText: [ :piece | pieces add: piece ].
+	(backend tokenizeString: text vocab: vocab addSpecial: false) do: [ :each |
+		generated addBytes: (backend bytesOfToken: each vocab: vocab) ].
+	generated flush.
+	self assert: ('' join: pieces) trimLeft equals: text
+]
+
+{ #category : 'tests' }
+AINativeInferenceTest >> testPromptLongerThanTheBatch [
+	"The answer must not depend on how the prompt was cut into batches."
+
+	| answers prompt |
+	prompt := 'Once upon a time there was a big dog. The dog liked to run in the park with a red ball. One day'.
+	answers := #( 8 256 ) collect: [ :size |
+		           model unload.
+		           backend batchSize: size.
+		           model load.
+		           self ask: prompt with: self greedy ].
+	self assert: answers first notEmpty.
+	self assert: answers first equals: answers second
+]
+
+{ #category : 'tests' }
+AINativeInferenceTest >> testInterleavedStreamsDoNotMix [
+	| prompts alone together done |
+	prompts := #( 'Once upon a time' 'The big dog' ).
+	alone := prompts collect: [ :each | self ask: each with: self greedy ].
+	together := Array new: 2.
+	done := Semaphore new.
+	prompts doWithIndex: [ :each :index |
+		[
+			together at: index put: (String streamContents: [ :stream |
+						 backend
+							 streamText: each
+							 model: model
+							 options: self greedy
+							 onToken: [ :piece |
+								 stream nextPutAll: piece.
+								 Processor yield ] ]).
+			done signal ] fork ].
+	2 timesRepeat: [ self deny: (done waitTimeoutSeconds: 10) ].
+	self assert: together equals: alone
+]
+
+{ #category : 'tests' }
+AINativeInferenceTest >> testEmbeddingBackendCanAlsoWrite [
+	| answer |
+	answer := self ask: 'Once upon a time' with: self greedy.
+	model unload.
+	backend embeddings: true.
+	model load.
+	self assert: (self ask: 'Once upon a time' with: self greedy) equals: answer
+]
+
+{ #category : 'tests' }
+AINativeInferenceTest >> testCancellingAtAnyMomentIsSafe [
+	"The process of an answer is terminated while llama.cpp works on another thread."
+
+	| answer |
+	answer := self ask: 'Once upon a time' with: self greedy.
+	1 to: 15 do: [ :milliseconds |
+		| process |
+		process := [ self ask: 'The big dog' with: self greedy ] fork.
+		(Delay forMilliseconds: milliseconds) wait.
+		process terminate.
+		self assert: (self ask: 'Once upon a time' with: self greedy) equals: answer ]
 ]

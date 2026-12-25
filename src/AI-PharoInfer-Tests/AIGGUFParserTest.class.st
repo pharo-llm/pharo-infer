@@ -14,13 +14,6 @@ Class {
 	#tag : 'Tests'
 }
 
-{ #category : 'accessing' }
-AIGGUFParserTest >> expectedFailures [
-	"Known bugs of AIGGUFParser. Remove a selector from here when its bug is fixed."
-
-	^ #( testImpossibleArrayLengthIsRefusedBeforeAllocating testUnsupportedVersionIsAnError )
-]
-
 { #category : 'writing' }
 AIGGUFParserTest >> headerVersion: aVersion entries: aCount [
 	bytes nextPutAll: 'GGUF' asByteArray.

@@ -44,12 +44,25 @@ endif()
 include(CheckStructHasMember)
 set(CMAKE_REQUIRED_INCLUDES "${LLAMA_DIR}/include" "${LLAMA_DIR}/ggml/include")
 check_struct_has_member("struct llama_model_params" load_mode "llama.h" AI_LLAMA_HAS_LOAD_MODE LANGUAGE C)
+
+# llama_sampler_init_penalties() gained a leading n_vocab parameter.
+include(CheckCSourceCompiles)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+check_c_source_compiles("
+#include <llama.h>
+struct llama_sampler * f(void) { return llama_sampler_init_penalties(1, 1, 1.0f, 0.0f, 0.0f); }
+" AI_LLAMA_PENALTIES_TAKE_N_VOCAB)
+unset(CMAKE_TRY_COMPILE_TARGET_TYPE)
 unset(CMAKE_REQUIRED_INCLUDES)
 
 add_library(ai_llama SHARED ai_llama_shim.c)
 
 if(AI_LLAMA_HAS_LOAD_MODE)
   target_compile_definitions(ai_llama PRIVATE AI_LLAMA_HAS_LOAD_MODE)
+endif()
+
+if(AI_LLAMA_PENALTIES_TAKE_N_VOCAB)
+  target_compile_definitions(ai_llama PRIVATE AI_LLAMA_PENALTIES_TAKE_N_VOCAB)
 endif()
 
 target_include_directories(ai_llama

@@ -59,11 +59,7 @@ AIModelManager >> discoverModelsInDirectory: aFileReference [
 
 	(aFileReference children select: [ :file |
 		file basename endsWith: '.gguf' ]) do: [ :file |
-		| model |
-		model := AIModel fromFile: file.
-		model backend: self currentBackend.
-		self registerModel: model.
-		discovered add: model ].
+		discovered add: (self modelForFile: file) ].
 
 	^ discovered
 ]
@@ -96,10 +92,7 @@ AIModelManager >> loadModel: modelNameOrPath [
 	model ifNil: [
 		| fileRef |
 		fileRef := modelNameOrPath asFileReference.
-		fileRef exists ifTrue: [
-			model := AIModel fromFile: fileRef.
-			model backend: self currentBackend.
-			self registerModel: model ] ].
+		fileRef exists ifTrue: [ model := self modelForFile: fileRef ] ].
 
 	model ifNil: [
 		Error signal: 'Model not found: ', modelNameOrPath asString ].
@@ -166,4 +159,35 @@ AIModelManager >> unregisterModel: modelName [
 	model := models at: modelName ifAbsent: [ ^ self ].
 	model isLoaded ifTrue: [ model unload ].
 	models removeKey: modelName
+]
+
+{ #category : 'private' }
+AIModelManager >> modelForFile: aFileReference [
+	"The registered model of that file, loaded or not, or a new one."
+
+	| file model |
+	file := aFileReference asFileReference.
+	model := models values
+		         detect: [ :each | each path notNil and: [ each path asFileReference fullName = file fullName ] ]
+		         ifNone: [
+			         | new |
+			         new := AIModel fromFile: file.
+			         new name: (self unusedNameFor: file).
+			         self registerModel: new.
+			         new ].
+	model backend == self currentBackend ifFalse: [
+		model unload.
+		model backend: self currentBackend ].
+	^ model
+]
+
+{ #category : 'private' }
+AIModelManager >> unusedNameFor: aFile [
+	"The file name, preceded by its folder when another file already has that name."
+
+	^ {
+		  aFile basenameWithoutExtension.
+		  (aFile parent basename , '/' , aFile basenameWithoutExtension) }
+		  detect: [ :each | (models includesKey: each) not ]
+		  ifNone: [ aFile fullName ]
 ]

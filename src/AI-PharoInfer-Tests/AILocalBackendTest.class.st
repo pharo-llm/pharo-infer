@@ -22,17 +22,6 @@ AILocalBackendTest >> ask: aString [
 	^ backend generateText: aString model: model options: AIGenerationOptions default
 ]
 
-{ #category : 'accessing' }
-AILocalBackendTest >> expectedFailures [
-	"Known bugs of AILocalBackend. Remove a selector from here when its bug is fixed."
-
-	^ #( testCharactersSplitAcrossTokensAreNotBroken testConcurrentAnswersDoNotMix
-	     testFullContextKeepsTheTextAlreadyGenerated testModelIsReloadedAfterTheImageRestarts
-	     testModelsWithTheSameFileNameAreNotConfused testNewBackendFollowsTheInferenceConfig
-	     testPromptLongerThanTheBatchIsDecodedInSeveralBatches testStopSequenceEndsTheAnswer
-	     testUnloadingDuringAGenerationDoesNotUseFreedMemory )
-]
-
 { #category : 'private' }
 AILocalBackendTest >> newBackend [
 	"There is no public way to choose the library of a backend."
@@ -67,6 +56,7 @@ AILocalBackendTest >> setUp [
 { #category : 'running' }
 AILocalBackendTest >> tearDown [
 	directory ensureDeleteAll.
+	self assert: library crashes asArray equals: #(  ).
 	super tearDown
 ]
 
@@ -179,7 +169,7 @@ AILocalBackendTest >> testModelIsReloadedAfterTheImageRestarts [
 	"Pharo sets every external address to null when a saved image starts again."
 
 	| handle engine |
-	handle := (backend instVarNamed: 'loadedModels') at: model name.
+	handle := backend handleFor: model.
 	handle
 		modelPtr: ExternalAddress null;
 		ctxPtr: ExternalAddress null.
@@ -283,4 +273,88 @@ AILocalBackendTest >> testUnloadingDuringAGenerationDoesNotUseFreedMemory [
 	model unload.
 	self deny: (done waitTimeoutSeconds: 5).
 	self deny: (outcome beginsWith: 'NATIVE CRASH')
+]
+
+{ #category : 'tests' }
+AILocalBackendTest >> testAskingFromATokenBlockIsAnError [
+	"The context is in the middle of an answer: waiting for its end would never end."
+
+	library answer: 'abc'.
+	self
+		should: [
+			backend
+				streamText: 'hi'
+				model: model
+				options: AIGenerationOptions default
+				onToken: [ :piece | self ask: 'nested' ] ]
+		raise: Error
+		whoseDescriptionIncludes: 'already answering'
+		description: 'a nested question must be refused'.
+	self assert: (self ask: 'after') equals: 'abc'
+]
+
+{ #category : 'tests' }
+AILocalBackendTest >> testUnloadingFromATokenBlockFreesTheModelAfterwards [
+	library answer: 'abc'.
+	self
+		should: [
+			backend
+				streamText: 'hi'
+				model: model
+				options: AIGenerationOptions default
+				onToken: [ :piece | model unload ] ]
+		raise: Error.
+	self assert: library liveModels isEmpty.
+	self assert: library liveContexts isEmpty.
+	model load.
+	self assert: (self ask: 'hi') equals: 'abc'
+]
+
+{ #category : 'tests' }
+AILocalBackendTest >> testPenaltiesReachTheSampler [
+	backend generateText: 'hi' model: model options: (AIGenerationOptions default
+			 repeatPenalty: 1.3;
+			 frequencyPenalty: 0.2;
+			 presencePenalty: 0.1;
+			 yourself).
+	self assert: library penalties equals: #( 1.3 0.2 0.1 )
+]
+
+{ #category : 'tests' }
+AILocalBackendTest >> testDiscoveringAgainKeepsTheLoadedModel [
+	"ChatPharo looks for models before every question."
+
+	manager discoverModelsInDirectory: model path parent.
+	self assert: (manager modelNamed: 'model') identicalTo: model.
+	self assert: model isLoaded.
+	self assert: library liveModels size equals: 1
+]
+
+{ #category : 'tests' }
+AILocalBackendTest >> testModelsWithTheSameFileNameGetDifferentNames [
+	| other |
+	other := manager loadModel: (self newFile: 'b/model.gguf') fullName.
+	self deny: other name equals: model name.
+	self assert: (manager modelNamed: model name) identicalTo: model.
+	self assert: (manager modelNamed: other name) identicalTo: other
+]
+
+{ #category : 'tests' }
+AILocalBackendTest >> testEmptyPromptIsAnError [
+	self should: [ self ask: '' ] raise: Error.
+	self assert: (self ask: 'hi') equals: 'ok'
+]
+
+{ #category : 'tests' }
+AILocalBackendTest >> testCancellingDuringANativeCallIsSafe [
+	"ChatPharo cancels by terminating the process, here at various moments of the answer."
+
+	library answer: 'a long enough answer'.
+	#( 1 4 9 14 ) do: [ :milliseconds |
+		| process |
+		process := [ self ask: 'hi' ] fork.
+		(Delay forMilliseconds: milliseconds) wait.
+		process terminate.
+		self assert: (self ask: 'again') equals: 'a long enough answer'.
+		self assert: library liveSamplers isEmpty ]
 ]

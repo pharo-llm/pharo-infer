@@ -94,6 +94,8 @@ magic := stream next: 4.
 	Error signal: 'Not a GGUF file (bad magic)' ].
 
 version := self readUInt32.
+(version between: 2 and: 3) ifFalse: [
+	Error signal: 'Unsupported GGUF version: ', version asString ].
 tensorCount := self readUInt64.
 metadataCount := self readUInt64
 ]
@@ -130,6 +132,8 @@ AIGGUFParser >> readArray [
 | arrayType arrayLength len values |
 arrayType := self readUInt32.
 arrayLength := self readUInt64.
+arrayLength * (self minimumSizeOf: arrayType) > self remainingBytes ifTrue: [
+	Error signal: 'Invalid GGUF array length: ', arrayLength asString ].
 len := self readArrayLength: arrayLength.
 
 values := Array new: len.
@@ -390,4 +394,13 @@ AIGGUFParser >> tokenizerData [
 AIGGUFParser >> version [
 
 	^ version
+]
+
+{ #category : 'as yet unclassified' }
+AIGGUFParser >> minimumSizeOf: valueType [
+	"The fewest bytes a value takes in the file. Strings start with a length, arrays with a type and a length."
+
+	^ #( 1 1 2 2 4 4 4 1 8 12 8 8 8 )
+		  at: valueType + 1
+		  ifAbsent: [ Error signal: 'Unknown GGUF value type: ', valueType asString ]
 ]

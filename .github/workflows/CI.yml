@@ -79,3 +79,34 @@ jobs:
               ;;
           esac
         shell: bash
+
+  inference:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ macos-latest, ubuntu-latest ]
+        smalltalk: [ Pharo64-14, Pharo64-13 ]
+
+    runs-on: ${{ matrix.os }}
+    name: Real inference with ${{ matrix.smalltalk }} on ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build native runtime
+        run: sh scripts/build-native.sh
+        shell: bash
+        timeout-minutes: 30
+
+      - name: Download a tiny model (1 MB)
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/tiny.gguf" https://huggingface.co/ggml-org/models/resolve/main/tinyllamas/stories260K.gguf
+          echo "PHARO_INFER_TEST_MODEL=$RUNNER_TEMP/tiny.gguf" >> "$GITHUB_ENV"
+        shell: bash
+
+      - uses: hpi-swa/setup-smalltalkCI@v1
+        with:
+          smalltalk-image: ${{ matrix.smalltalk }}
+      - run: smalltalkci -s ${{ matrix.smalltalk }}
+        shell: bash
+        timeout-minutes: 15
